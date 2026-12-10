@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>С Новым годом! 🎄</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #07090f;
+      overflow: hidden;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      font-family: 'Courier New', Courier, monospace;
+      cursor: pointer;
+    }
+    canvas {
+      display: block;
+    }
+    #hint {
+      position: fixed;
+      bottom: 145px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: fit-content;
+      max-width: 94vw;
+      padding: 8px 14px;
+      border-radius: 10px;
+      background: rgba(7, 9, 15, 0.78);
+      border: 1px solid rgba(226, 232, 240, 0.22);
+      text-align: center;
+      white-space: nowrap;
+      color: #f8fafc;
+      font-size: 16px;
+      font-weight: bold;
+      letter-spacing: 0.4px;
+      opacity: 0;
+      transition: opacity 1.4s ease;
+      pointer-events: none;
+      z-index: 5;
+    }
+    #code-ticker {
+      position: fixed;
+      bottom: 12px;
+      width: 100%;
+      text-align: center;
+      color: #1e293b;
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+<div id="hint">[Нажми на конверт]</div>
+<div id="code-ticker"></div>
+<canvas id="canvas"></canvas>
+
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+const hint = document.getElementById('hint');
+const ticker = document.getElementById('code-ticker');
+
+let width, height;
+let particles = [];
+let snow = [];
+let wisps = [];
+// 'appearing' -> 'envelope' -> 'evaporating' -> 'tree' -> 'tree_evap' -> 'greeting'
+let state = 'appearing';
+let appearProgress = 0;
+let evapProgress = 0;
+let treeEvapProgress = 0;
+let treeTextAlpha = 0;
+let textAlpha = 0;
+let time = 0;
+
+// Короткое поздравление под самой ёлкой
+const TREE_TITLE_TEXT = "С Новым Годом!";
+const TREE_SUBTITLE_TEXT = "Поздравляю тебя с Новым годом! ✨";
+
+// Полное поздравление после нажатия на ёлку
+const GREETING_LINES = [
+  "С Новым годом, мой хомячок! ✨",
+  "Знаешь, у нас за спиной столько светлого времени.",
+  "Совместные дела старост, прогулки, игры,",
+  "бесконечные шутки и то особое взаимопонимание,",
+  "когда всё понятно с полуслова.",
+  "Спасибо за эти тёплые моменты и искренность,",
+  "которая была между нами.",
+  "Пусть 2027 год принесёт тебе много радости,",
+  "спокойствия, ярких дней и всего самого доброго.",
+  "С праздником! 🎄"
+];
+
+function setHint(text, visible = true) {
+  hint.textContent = text;
+  hint.style.opacity = visible ? '0.95' : '0';
+}
+
+function resize() {
+  width = canvas.width = window.innerWidth;
+  height = canvas.height = window.innerHeight;
+  if (state === 'appearing' || state === 'envelope') createEnvelope();
+  if (state === 'tree') createTree(true);
+}
+window.addEventListener('resize', resize);
+
+// Генерация плотно заполненного конверта с ровным сердечком
+function createEnvelope() {
+  particles = [];
+  const scale = Math.min(width, height) / 450;
+  const envW = 240 * scale;
+  const envH = 150 * scale;
+  const startX = width / 2 - envW / 2;
+  const startY = height / 2 - envH / 2 - 20 * scale;
+  const step = Math.max(7, Math.floor(8 * scale));
+
+  const aspectX = 0.62;
+  const heartScale = 24 * scale;
+  const heartCenterX = envW / 2;
+  const heartCenterY = envH * 0.56;
+
+  for (let y = 0; y <= envH; y += step) {
+    for (let x = 0; x <= envW; x += step) {
+      const isBorder = x < step || x > envW - step || y < step || y > envH - step;
+      const flapY = (x < envW / 2) ? (x * 0.65) : ((envW - x) * 0.65);
+      const isFlapEdge = Math.abs(y - flapY) < step * 0.85 && y < envH * 0.55;
+      const insideFlap = y < flapY;
+
+      const hx = ((x - heartCenterX) * aspectX) / heartScale;
+      const hy = -(y - heartCenterY) / heartScale;
+      const heartEq = Math.pow(hx * hx + hy * hy - 1, 3) - hx * hx * hy * hy * hy;
+      const isHeart = heartEq <= 0.04;
+
+      const normX = envW > 0 ? x / envW : 0;
+
+      if (isHeart) {
+        particles.push({
+          x: startX + x,
+          y: startY + y,
+          tx: startX + x,
+          ty: startY + y,
+          vx: 0, vy: 0,
+          normX,
+          char: '♥',
+          color: '#ff2a5f',
+          size: Math.floor(13 * scale)
+        });
+      } else if (isBorder) {
+        particles.push({
+          x: startX + x,
+          y: startY + y,
+          tx: startX + x,
+          ty: startY + y,
+          vx: 0, vy: 0,
+          normX,
+          char: '#',
+          color: '#e2e8f0',
+          size: Math.floor(12 * scale)
+        });
+      } else if (isFlapEdge) {
+        particles.push({
+          x: startX + x,
+          y: startY + y,
+          tx: startX + x,
+          ty: startY + y,
+          vx: 0, vy: 0,
+          normX,
+          char: '+',
+          color: '#f1f5f9',
+          size: Math.floor(12 * scale)
+        });
+      } else if (insideFlap) {
+        particles.push({
+          x: startX + x,
+          y: startY + y,
+          tx: startX + x,
+          ty: startY + y,
+          vx: 0, vy: 0,
+          normX,
+          char: (x + y) % 2 === 0 ? '.' : ':',
+          color: '#64748b',
+          size: Math.floor(11 * scale)
+        });
+      } else {
+        const fillChars = ['.', ':', '-', '~', '+'];
+        const charIdx = Math.abs(Math.floor(x / step) + Math.floor(y / step)) % fillChars.length;
+        particles.push({
+          x: startX + x,
+          y: startY + y,
+          tx: startX + x,
+          ty: startY + y,
+          vx: 0, vy: 0,
+          normX,
+          char: fillChars[charIdx],
+          color: charIdx === 2 || charIdx === 3 ? '#475569' : '#334155',
+          size: Math.floor(11 * scale)
+        });
+      }
+    }
+  }
+}
+
+// Генерация частиц новогодней ёлки (побольше и с местом под поднятый текст и подсказку)
+function createTree(instant = false) {
+  const targets = [];
+  const scale = Math.min(width, height) / 550;
+  const cx = width / 2;
+  const topY = height * 0.11;
+  const treeH = 250 * scale;
+  const step = Math.max(7, Math.floor(8 * scale));
+
+  targets.push({ x: cx, y: topY - 18 * scale, char: '★', color: '#ffd700', size: Math.floor(22 * scale), isStar: true });
+
+  const chars = ['*', '^', '+', '•', '❄'];
+  const ornamentColors = ['#ff2a5f', '#00f0ff', '#ffd700', '#ff7b00', '#b829ff'];
+
+  for (let y = 0; y < treeH; y += step) {
+    const progress = y / treeH;
+    const tierWave = (progress * 3.5) % 1;
+    const maxW = (progress * 145 + tierWave * 26) * scale;
+
+    for (let x = -maxW; x <= maxW; x += step) {
+      if (Math.random() > 0.25) {
+        const isOrnament = Math.random() < 0.16;
+        targets.push({
+          x: cx + x,
+          y: topY + y,
+          char: isOrnament ? '●' : chars[Math.floor(Math.random() * chars.length)],
+          color: isOrnament ? ornamentColors[Math.floor(Math.random() * ornamentColors.length)] : '#22c55e',
+          size: Math.floor((isOrnament ? 13 : 11) * scale),
+          isOrnament: isOrnament,
+          group: Math.floor(Math.random() * 3)
+        });
+      }
+    }
+  }
+
+  for (let y = treeH; y < treeH + 30 * scale; y += step) {
+    for (let x = -16 * scale; x <= 16 * scale; x += step) {
+      targets.push({
+        x: cx + x,
+        y: topY + y,
+        char: '|',
+        color: '#92400e',
+        size: Math.floor(12 * scale)
+      });
+    }
+  }
+
+  while (particles.length < targets.length) {
+    particles.push({
+      x: cx + (Math.random() - 0.5) * 100,
+      y: height / 2 + (Math.random() - 0.5) * 100,
+      vx: (Math.random() - 0.5) * 6,
+      vy: (Math.random() - 0.5) * 6,
+      char: '*',
+      color: '#22c55e',
+      size: 12,
+      alpha: instant ? 1 : 0
+    });
+  }
+  particles.length = targets.length;
+
+  for (let i = 0; i < targets.length; i++) {
+    particles[i].tx = targets[i].x;
+    particles[i].ty = targets[i].y;
+    if (instant) {
+      particles[i].x = targets[i].x;
+      particles[i].y = targets[i].y;
+      particles[i].alpha = 1;
+    } else {
+      particles[i].alpha = 0;
+    }
+    particles[i].char = targets[i].char;
+    particles[i].color = targets[i].color;
+    particles[i].size = targets[i].size;
+    particles[i].isOrnament = targets[i].isOrnament;
+    particles[i].isStar = targets[i].isStar;
+    particles[i].group = targets[i].group || 0;
+    particles[i].phase = Math.random() * Math.PI * 2;
+  }
+}
+
+// Снег на фоне
+function initSnow() {
+  snow = [];
+  for (let i = 0; i < 65; i++) {
+    snow.push({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      speed: 0.2 + Math.random() * 0.6,
+      char: Math.random() > 0.5 ? '.' : '*',
+      size: 10 + Math.random() * 6
+    });
+  }
+}
+
+// Испарение ёлки в частицы по нажатию на ёлку
+function startTreeEvaporation() {
+  state = 'tree_evap';
+  treeEvapProgress = 0;
+  setHint('', false);
+
+  wisps = particles.map(p => ({
+    x: p.x,
+    y: p.y,
+    vx: (Math.random() - 0.5) * 1.6 - 0.3,
+    vy: -0.55 - Math.random() * 1.15,
+    char: p.char,
+    color: p.color,
+    size: p.size,
+    alpha: 1,
+    swirl: Math.random() * Math.PI * 2
+  }));
+
+  setTimeout(() => {
+    state = 'greeting';
+    textAlpha = 0;
+  }, 1950);
+}
+
+// Обработка нажатий: сначала на конверт, затем на ёлку
+function handleTap() {
+  if (state === 'envelope') {
+    state = 'evaporating';
+    evapProgress = 0;
+    setHint('', false);
+
+    wisps = particles.map(p => ({
+      x: p.x,
+      y: p.y,
+      vx: (Math.random() - 0.5) * 1.4 - 0.35,
+      vy: -0.45 - Math.random() * 1.0,
+      char: p.char,
+      color: p.color,
+      size: p.size,
+      alpha: 1,
+      swirl: Math.random() * Math.PI * 2
+    }));
+
+    setTimeout(() => {
+      state = 'tree';
+      treeTextAlpha = 0;
+      createTree(false);
+      setHint('[Нажми на ёлку]', true);
+    }, 1900);
+  } else if (state === 'tree') {
+    startTreeEvaporation();
+  }
+}
+
+window.addEventListener('click', handleTap);
+window.addEventListener('touchstart', handleTap, { passive: true });
+
+// Бегущая строка кода внизу
+const fakeCode = "const gift = new NewYear2027({ magic: true, happiness: Infinity }); function celebrate() { return '❄️🎄✨'; } // compiled with love... ";
+let tickerOffset = 0;
+setInterval(() => {
+  tickerOffset = (tickerOffset + 1) % fakeCode.length;
+  const repeated = fakeCode.repeat(4);
+  ticker.textContent = repeated.slice(tickerOffset, tickerOffset + 120);
+}, 170);
+
+// Зажигание и потухание гирлянды на ёлке
+function drawTreeParticle(p) {
+  ctx.font = `bold ${p.size}px monospace`;
+  ctx.textAlign = 'center';
+
+  if (p.isOrnament || p.isStar) {
+    const cycle = Math.sin(time * 3.1 + p.group * 2.1 + p.phase);
+    const isOn = cycle > -0.15;
+    const brightness = isOn ? Math.min(1, (cycle + 0.15) * 1.1) : 0.08;
+
+    ctx.globalAlpha = p.alpha * brightness;
+    ctx.shadowBlur = isOn ? (p.isStar ? 18 : 11) * brightness : 0;
+    ctx.shadowColor = p.color;
+  } else {
+    ctx.globalAlpha = p.alpha;
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.fillStyle = p.color;
+  ctx.fillText(p.char, p.x, p.y);
+}
+
+function drawTreeBottomCaption(alpha) {
+  if (alpha <= 0.01) return;
+  const scale = Math.min(width, height) / 550;
+  const maxW = Math.min(width - 32, 420);
+
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.textAlign = 'center';
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = `bold ${Math.max(20, Math.floor(26 * scale))}px 'Courier New', monospace`;
+  ctx.fillText(TREE_TITLE_TEXT, width / 2, height * 0.61, maxW);
+
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = `${Math.max(13, Math.floor(15 * scale))}px 'Courier New', monospace`;
+  ctx.fillText(TREE_SUBTITLE_TEXT, width / 2, height * 0.66, maxW);
+
+  ctx.restore();
+}
+
+function animate() {
+  ctx.fillStyle = 'rgba(7, 9, 15, 0.35)';
+  ctx.fillRect(0, 0, width, height);
+  time += 0.02;
+
+  if (state === 'appearing') {
+    appearProgress += 0.007;
+    if (appearProgress >= 1) {
+      appearProgress = 1;
+      state = 'envelope';
+      setHint('[Нажми на конверт]', true);
+    }
+  } else if (state === 'evaporating') {
+    evapProgress = Math.min(1, evapProgress + 0.009);
+  } else if (state === 'tree_evap') {
+    treeEvapProgress = Math.min(1, treeEvapProgress + 0.009);
+  }
+
+  // Снег
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+  snow.forEach(s => {
+    s.y += s.speed;
+    s.x += Math.sin(time + s.y * 0.01) * 0.18;
+    if (s.y > height) { s.y = -10; s.x = Math.random() * width; }
+    ctx.font = `${s.size}px monospace`;
+    ctx.fillText(s.char, s.x, s.y);
+  });
+
+  // Испаряющиеся частицы (и от конверта, и от ёлки)
+  if (wisps.length > 0) {
+    for (let i = wisps.length - 1; i >= 0; i--) {
+      const w = wisps[i];
+      w.swirl += 0.035;
+      w.x += w.vx + Math.sin(w.swirl) * 0.45;
+      w.y += w.vy;
+      w.vy -= 0.006;
+      w.alpha -= 0.0085;
+
+      if (w.alpha <= 0) {
+        wisps.splice(i, 1);
+        continue;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, w.alpha);
+      ctx.font = `bold ${w.size}px monospace`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = w.color;
+      ctx.fillText(w.char, w.x, w.y);
+      ctx.restore();
+    }
+  }
+
+  // Этапы конверта
+  if (state === 'appearing' || state === 'envelope') {
+    particles.forEach(p => {
+      p.x = p.tx + Math.sin(time * 1.4 + p.ty * 0.05) * 1.2;
+      p.y = p.ty + Math.cos(time * 1.4 + p.tx * 0.05) * 1.2;
+
+      let itemAlpha = 1;
+      if (state === 'appearing') {
+        const localT = (appearProgress - p.normX * 0.65) / 0.35;
+        itemAlpha = Math.max(0, Math.min(1, localT));
+      }
+
+      if (itemAlpha > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = itemAlpha;
+        ctx.font = `bold ${p.size}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.char, p.x, p.y);
+        ctx.restore();
+      }
+    });
+  } else if (state === 'evaporating') {
+    particles.forEach(p => {
+      p.y -= 0.45;
+      const fade = Math.max(0, 1 - evapProgress * 1.25);
+      if (fade > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.font = `bold ${p.size}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.char, p.x, p.y);
+        ctx.restore();
+      }
+    });
+  } else if (state === 'tree') {
+    particles.forEach(p => {
+      p.x += (p.tx - p.x) * 0.028;
+      p.y += (p.ty - p.y) * 0.028;
+      if (p.alpha < 1) p.alpha = Math.min(1, p.alpha + 0.014);
+      drawTreeParticle(p);
+    });
+    ctx.globalAlpha = 1;
+    ctx.shadowBlur = 0;
+
+    if (treeTextAlpha < 1) treeTextAlpha = Math.min(1, treeTextAlpha + 0.012);
+    drawTreeBottomCaption(treeTextAlpha);
+  } else if (state === 'tree_evap') {
+    particles.forEach(p => {
+      p.y -= 0.5;
+      const fade = Math.max(0, 1 - treeEvapProgress * 1.25);
+      if (fade > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = fade;
+        ctx.font = `bold ${p.size}px monospace`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.char, p.x, p.y);
+        ctx.restore();
+      }
+    });
+
+    const captionFade = Math.max(0, treeTextAlpha * (1 - treeEvapProgress * 1.3));
+    drawTreeBottomCaption(captionFade);
+  } else if (state === 'greeting') {
+    if (textAlpha < 1) textAlpha = Math.min(1, textAlpha + 0.012);
+
+    const cx = width / 2;
+    const maxW = Math.min(width - 32, 460);
+    const scale = Math.min(width, height) / 550;
+    const titleSize = Math.max(19, Math.floor(25 * scale));
+    const bodySize = Math.max(12.5, Math.floor(14 * scale));
+    const lineGap = Math.max(21, Math.floor(24 * scale));
+    const totalHeight = titleSize + (GREETING_LINES.length - 1) * lineGap;
+    let curY = Math.max(48, (height - totalHeight) * 0.42);
+
+    ctx.save();
+    ctx.globalAlpha = textAlpha;
+    ctx.textAlign = 'center';
+
+    GREETING_LINES.forEach((line, idx) => {
+      const isTitle = idx === 0;
+      ctx.fillStyle = isTitle ? '#f8fafc' : '#cbd5e1';
+      ctx.font = isTitle
+        ? `bold ${titleSize}px 'Courier New', monospace`
+        : `${bodySize}px 'Courier New', monospace`;
+
+      if (isTitle) {
+        ctx.shadowBlur = 12;
+        ctx.shadowColor = 'rgba(248, 250, 252, 0.35)';
+      } else {
+        ctx.shadowBlur = 0;
+      }
+
+      ctx.fillText(line, cx, curY, maxW);
+      curY += isTitle ? lineGap + 8 : lineGap;
+    });
+
+    ctx.restore();
+  }
+
+  requestAnimationFrame(animate);
+}
+
+resize();
+initSnow();
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
